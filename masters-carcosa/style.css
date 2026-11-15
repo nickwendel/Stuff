@@ -20,8 +20,6 @@
   --font-display: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
   --font-body: "Barlow", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --radius: 6px;
-  --gutter-left: max(16px, env(safe-area-inset-left, 0px));
-  --gutter-right: max(16px, env(safe-area-inset-right, 0px));
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -57,7 +55,8 @@ body::before {
 }
 .wrap {
   max-width: 68rem; margin-inline: auto;
-  padding-left: var(--gutter-left); padding-right: var(--gutter-right);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
 }
 h1, h2, p, dl, dd, ul { margin: 0; }
 button, input, select, textarea { font: inherit; color: inherit; }
