@@ -82,6 +82,12 @@ board on every device.
   stored as JPEG.
 - **Adding**: the Add idea button, pasting a picture or a web address onto the
   page, or dropping image files on it.
+- **Fill in for me**: pasting a link opens a new card with the link in place
+  and asks Claude, from inside the page, to fill in the blank fields. The page
+  cannot open other sites, so Claude works from the words in the link's address
+  (enough for a name and a zone) and from the attached pictures; a screenshot of
+  the listing gives it the price and size to read. Only blank fields are filled,
+  and nothing is saved until the card is saved.
 - **Palette**: every photo gets up to five colors pulled from it, sized by how
   much of the picture they cover. Tapping one in the card's detail view pins
   it; colors can also be added by hand with a name and a brand or code.
