@@ -14,7 +14,17 @@
   const UI_KEY = 'carcosa-ui-v1';
   const MAX_SHARES = 9999;
   const VIEWS = { picks: 'Picks', board: 'Board', payouts: 'Payouts', setup: 'Setup' };
-  const SORTS = { sheet: 'Sheet order', odds: 'Shortest odds', name: 'Name', shares: 'Most shares' };
+  const SORTS = { sheet: 'Field order', odds: 'Shortest odds', name: 'Name', shares: 'Most shares' };
+  const PREVIOUS_KEY = 'carcosa-previous-v1';
+  const ODDS_KEY = 'carcosa-odds-key-v1';
+  // Live prices: The Odds API prices these four tournaments outright, under these keys.
+  const ODDS_API = 'https://api.the-odds-api.com/v4/sports/';
+  const TOURNAMENTS = {
+    golf_masters_tournament_winner: 'Masters',
+    golf_pga_championship_winner: 'PGA Championship',
+    golf_us_open_winner: 'US Open',
+    golf_the_open_championship_winner: 'Open Championship',
+  };
 
   /* ---------- pool sums ---------- */
 
@@ -90,6 +100,7 @@
       golfers: golfers,
       shares: shares,
       winner: golferIds.has(raw.winner) ? raw.winner : null,
+      oddsAsOf: cleanText(raw.oddsAsOf, 80),   // where the odds came from and when
     };
   }
 
@@ -117,12 +128,32 @@
       notice: null,       // { area, text, bad }
       focus: null,        // id to focus after the next render
       exportText: '',
-      draft: { importText: '', newBettor: '', newGolfer: '', newOdds: '' },
+      sport: TOURNAMENTS[saved.sport] ? saved.sport : 'golf_masters_tournament_winner',
+      // loaded: a priced list waiting to be applied, live ({ books }) or pasted ({ rows })
+      odds: { loaded: null, book: 'median', busy: false, ticket: 0 },
+      draft: { importText: '', newBettor: '', newGolfer: '', newOdds: '', oddsText: '', nextEvent: '' },
     };
   }
 
+  function loadPrevious() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(PREVIOUS_KEY));
+      if (saved && saved.pool) return normalize(saved.pool);
+    } catch (e) { /* nothing kept, or unreadable */ }
+    return null;
+  }
+
   let state = loadPool();
+  let previous = loadPrevious();   // the pool as it stood before the last big change
+  let oddsKey = '';                // the viewer's Odds API key; never part of the pool
+  try { oddsKey = localStorage.getItem(ODDS_KEY) || ''; } catch (e) { oddsKey = ''; }
   const ui = loadUi();
+
+  // Called before anything that throws work away, so it can be brought back.
+  function keepPrevious() {
+    previous = normalize(JSON.parse(JSON.stringify(state)));
+    try { localStorage.setItem(PREVIOUS_KEY, JSON.stringify({ pool: previous })); } catch (e) { /* kept until the page closes */ }
+  }
 
   function save() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* keep working unsaved */ }
@@ -130,7 +161,7 @@
   function saveUi() {
     try {
       localStorage.setItem(UI_KEY, JSON.stringify({
-        bettor: ui.bettor, sort: ui.sort, backedOnly: ui.backedOnly, boardAll: ui.boardAll,
+        bettor: ui.bettor, sort: ui.sort, backedOnly: ui.backedOnly, boardAll: ui.boardAll, sport: ui.sport,
       }));
     } catch (e) { /* preferences are optional */ }
   }
@@ -156,10 +187,178 @@
     const p = fraction * 100;
     return (Math.abs(p - Math.round(p)) < 0.05 ? String(Math.round(p)) : p.toFixed(1)) + '%';
   }
-  // "60/1" -> 60, so shorter odds sort first; golfers without odds go last.
+  /* ---------- odds: reading prices, matching names ---------- */
+
+  // Profit per unit staked, from any usual way of writing a price: "9/2", "9-2",
+  // "+450", "-120", "5.5" (decimal), "evens". Null when the text is not a price.
+  function oddsProfit(text) {
+    const t = String(text == null ? '' : text).toLowerCase().replace(/[\s\u00a0]+/g, '').replace(/\u2212/g, '-');
+    if (/^(evens?|evs)$/.test(t)) return 1;
+    let m = /^(\d+(?:\.\d+)?)[/:-](\d+(?:\.\d+)?)$/.exec(t);
+    if (m) return Number(m[1]) > 0 && Number(m[2]) > 0 ? Number(m[1]) / Number(m[2]) : null;
+    m = /^([+-]?)(\d{3,6})$/.exec(t);
+    if (m) return m[1] === '-' ? 100 / Number(m[2]) : Number(m[2]) / 100;
+    if (/^\d+\.\d+$/.test(t)) return Number(t) > 1 ? Number(t) - 1 : null;
+    return null;
+  }
+  // Shorter odds sort first; golfers without a price go last.
   function oddsValue(odds) {
-    const m = /^\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/.exec(odds || '');
-    return m && Number(m[2]) > 0 ? Number(m[1]) / Number(m[2]) : Infinity;
+    const profit = oddsProfit(odds);
+    return profit == null ? Infinity : profit;
+  }
+  // The pool shows prices the way the sheet did, as fractions: 4.5 -> "9/2",
+  // 14 -> "14/1", 0.8333 -> "5/6". Takes the smallest denominator that fits.
+  function toFraction(profit) {
+    if (!(profit > 0) || !isFinite(profit)) return '';
+    let best = null;
+    for (let den = 1; den <= 20; den++) {
+      const num = Math.round(profit * den);
+      if (num < 1) continue;
+      const miss = Math.abs(num / den - profit) / profit;
+      if (miss < 0.004) return num + '/' + den;
+      if (!best || miss < best.miss) best = { num: num, den: den, miss: miss };
+    }
+    return best ? best.num + '/' + best.den : '';
+  }
+  // Names are matched without accents, case or punctuation: "Ludvig Åberg" is "ludvig aberg".
+  function nameKey(name) {
+    return String(name).toLowerCase()
+      .replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/ß/g, 'ss').replace(/ł/g, 'l').replace(/đ/g, 'd')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  // A pasted list, one golfer per line with the price last ("Rory McIlroy 13/2",
+  // "Rory McIlroy, +650"), or name and price on alternate lines as sportsbook
+  // pages paste. A line with no price still counts, so a bare list of names
+  // works as a field.
+  function parseOddsText(text) {
+    const rows = [];
+    const seen = new Set();
+    let open = null;   // the last golfer read without a price, in case it is on the next line
+    String(text == null ? '' : text).split(/\r?\n/).forEach((raw) => {
+      const line = raw.replace(/[\s\u00a0]+/g, ' ').trim();
+      if (!line || /^(players?|golfers?|names?|selections?)( name)?( odds| price)?$/i.test(line)) return;
+      const whole = oddsProfit(line);
+      if (whole != null) {
+        if (open) { open.odds = toFraction(whole); open.profit = whole; open = null; }
+        return;
+      }
+      const tokens = line.split(/[ ,;|]+/).filter(Boolean);
+      const price = tokens.length > 1 ? oddsProfit(tokens[tokens.length - 1]) : null;
+      const name = cleanText((price != null ? tokens.slice(0, -1) : tokens).join(' ')
+        .replace(/^\(?[tT]?\d+[.)]?\s+(?=\D)/, '')     // list numbering: "1. ", "12 ", "T3 "
+        .replace(/[\s:\u2013\u2014-]+$/, ''), 60);       // "Name -", "Name:"
+      const key = nameKey(name);
+      if (!key || !/[a-z]/.test(key) || seen.has(key)) { open = null; return; }
+      seen.add(key);
+      const row = { name: name, odds: price != null ? toFraction(price) : '', profit: price != null ? price : Infinity };
+      rows.push(row);
+      open = price == null ? row : null;
+    });
+    return rows;
+  }
+
+  // The Odds API's answer -> one price list per sportsbook, and the event's year.
+  function readOddsApi(json) {
+    const event = (Array.isArray(json) ? json : []).find((ev) => ev && Array.isArray(ev.bookmakers) && ev.bookmakers.length);
+    const books = [];
+    if (event) {
+      event.bookmakers.forEach((bk) => {
+        const market = bk && Array.isArray(bk.markets) ? bk.markets.find((m) => m && m.key === 'outrights') : null;
+        if (!market || !Array.isArray(market.outcomes)) return;
+        const prices = [];
+        market.outcomes.forEach((o) => {
+          const name = cleanText(o && o.name, 60);
+          const decimal = Number(o && o.price);
+          if (name && decimal > 1) prices.push({ name: name, profit: decimal - 1 });
+        });
+        if (prices.length) books.push({ key: cleanText(bk.key, 40) || 'book' + books.length, title: cleanText(bk.title, 40) || cleanText(bk.key, 40), prices: prices });
+      });
+    }
+    const year = event ? /^(\d{4})-/.exec(String(event.commence_time || '')) : null;
+    return { books: books, year: year ? year[1] : '' };
+  }
+
+  // One row per golfer from the chosen sportsbook, or the median price across all
+  // of them. With an even number of books it takes the shorter of the two middle
+  // prices, so the price shown is always one a book is really quoting.
+  function priceList(books, bookKey) {
+    const one = books.filter((b) => b.key === bookKey);
+    const byName = new Map();
+    (one.length ? one : books).forEach((b) => b.prices.forEach((p) => {
+      const key = nameKey(p.name);
+      if (!key) return;
+      if (!byName.has(key)) byName.set(key, { name: p.name, profits: [] });
+      byName.get(key).profits.push(p.profit);
+    }));
+    const rows = Array.from(byName.values()).map((entry) => {
+      const sorted = entry.profits.slice().sort((a, b) => a - b);
+      const profit = sorted[(sorted.length - 1) >> 1];
+      return { name: entry.name, odds: toFraction(profit), profit: profit };
+    });
+    return rows.sort((a, b) => a.profit - b.profit || a.name.localeCompare(b.name));
+  }
+
+  function oddsApiError(status, body, tournament) {
+    const code = body && body.error_code;
+    if (code === 'INVALID_KEY' || code === 'MISSING_KEY' || code === 'DEACTIVATED_KEY') {
+      return 'The odds service did not accept that key. Check it against the email from The Odds API.';
+    }
+    if (code === 'OUT_OF_USAGE_CREDITS') return 'That key has used all its pulls for the month. Paste a list below instead.';
+    if (code === 'EXCEEDED_FREQ_LIMIT' || status === 429) return 'The odds service is busy. Try again in a few seconds.';
+    if (code === 'UNKNOWN_SPORT') {
+      return 'The odds service is not listing the ' + tournament + ' right now. Books price a major a few months ahead; until then, paste a list below.';
+    }
+    return 'The odds service answered with an error (' + status + (body && body.message ? ': ' + cleanText(body.message, 120) : '') + ').';
+  }
+
+  // The list waiting to be applied, and how it compares with the field.
+  function loadedRows() {
+    const loaded = ui.odds.loaded;
+    if (!loaded) return null;
+    return loaded.source === 'live' ? priceList(loaded.books, ui.odds.book) : loaded.rows;
+  }
+  function loadedLabel() {
+    const loaded = ui.odds.loaded;
+    const when = loaded.at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    if (loaded.source !== 'live') return 'pasted list, ' + when;
+    const one = loaded.books.find((b) => b.key === ui.odds.book) || (loaded.books.length === 1 ? loaded.books[0] : null);
+    return (one ? one.title : 'median of ' + loaded.books.length + ' sportsbooks') + ', ' + when;
+  }
+  function compareWithField(rows) {
+    const byKey = new Map(state.golfers.map((g) => [nameKey(g.name), g]));
+    const listed = new Set();
+    let known = 0;
+    rows.forEach((r) => { const g = byKey.get(nameKey(r.name)); if (g) { known++; listed.add(g.id); } });
+    const missing = state.golfers.filter((g) => !listed.has(g.id));
+    return {
+      known: known,
+      fresh: rows.length - known,
+      missing: missing.length,
+      missingShares: missing.reduce((n, g) => n + Pool.onGolfer(state, g.id), 0),
+    };
+  }
+  // Updating keeps every golfer and only changes prices (adding newcomers).
+  // Replacing makes the field exactly the list: anyone not on it goes, with
+  // their shares; golfers who stay keep theirs.
+  function applyOdds(rows, replace) {
+    const byKey = new Map(state.golfers.map((g) => [nameKey(g.name), g]));
+    const field = [];
+    rows.forEach((r) => {
+      let g = byKey.get(nameKey(r.name));
+      if (!g) {
+        g = { id: nextId('g', state.golfers.concat(field)), name: r.name };
+        if (!replace) state.golfers.push(g);
+      }
+      if (r.odds) g.odds = r.odds; else if (replace) delete g.odds;
+      if (replace) { delete g.rank; delete g.wd; field.push(g); }
+    });
+    if (!replace) return;
+    const kept = new Set(field.map((g) => g.id));
+    state.golfers.forEach((g) => { if (!kept.has(g.id)) delete state.shares[g.id]; });
+    if (!kept.has(state.winner)) state.winner = null;
+    state.golfers = field;
   }
   function nextId(prefix, list) {
     let max = 0;
@@ -222,6 +421,12 @@
     setWinner(d, el) { state.winner = golferById(el.value) ? el.value : null; return true; },
     clearWinner() { state.winner = null; return true; },
 
+    setTitle(d, el) {
+      const title = cleanText(el.value, 80);
+      if (!title) return false;
+      state.title = title;
+      return true;
+    },
     setEvent(d, el) { state.event = cleanText(el.value, 80); return true; },
     setPrice(d, el) {
       const price = Number(el.value);
@@ -297,6 +502,119 @@
       return true;
     },
 
+    /* odds and the field */
+    setSport(d, el) { if (TOURNAMENTS[el.value]) ui.sport = el.value; },
+    setOddsKey(d, el) {
+      oddsKey = el.value.trim();
+      try {
+        if (oddsKey) localStorage.setItem(ODDS_KEY, oddsKey); else localStorage.removeItem(ODDS_KEY);
+      } catch (e) { /* the key still works until the page closes */ }
+    },
+    setOddsBook(d, el) { ui.odds.book = el.value; },
+    discardOdds() { ui.odds.loaded = null; },
+    pullOdds() {
+      const box = document.getElementById('odds-key');
+      if (box) actions.setOddsKey(null, box);
+      if (ui.odds.busy) return;
+      if (!oddsKey) {
+        note('odds', 'Enter your Odds API key first. A free one comes by email from the-odds-api.com.', true);
+        return;
+      }
+      const sport = ui.sport;
+      const tournament = TOURNAMENTS[sport];
+      const ticket = ++ui.odds.ticket;
+      ui.odds.busy = true;
+      const settle = (text, bad, loaded) => {
+        if (ticket !== ui.odds.ticket) return;   // a newer pull has taken over
+        ui.odds.busy = false;
+        if (loaded) { ui.odds.loaded = loaded; ui.odds.book = 'median'; }
+        note('odds', text, bad);
+        render();
+      };
+      const url = ODDS_API + sport + '/odds/?regions=us&markets=outrights&oddsFormat=decimal&apiKey=' + encodeURIComponent(oddsKey);
+      fetch(url).then((res) => res.json().catch(() => null).then((body) => {
+        if (!res.ok) { settle(oddsApiError(res.status, body, tournament), true); return; }
+        const read = readOddsApi(body);
+        if (!read.books.length) {
+          settle('No sportsbook is pricing the ' + tournament + ' right now. Books price a major a few months ahead; until then, paste a list below.', true);
+          return;
+        }
+        const left = res.headers.get('x-requests-remaining');
+        if (!ui.draft.nextEvent && read.year) ui.draft.nextEvent = read.year + ' ' + tournament;
+        settle('Pulled prices from ' + plural(read.books.length, 'sportsbook') + '.' + (left ? ' This key has ' + left + ' pulls left this month.' : ''), false,
+          { source: 'live', title: tournament, books: read.books, rows: null, at: new Date() });
+      })).catch(() => {
+        settle('This page could not reach the odds service. Some hosts block calls to other sites; paste a list below instead.', true);
+      });
+    },
+    readOddsText() {
+      const rows = parseOddsText(ui.draft.oddsText);
+      if (!rows.length) {
+        note('odds', 'Paste a list first: one golfer per line with the price last, like “Rory McIlroy 13/2”.', true);
+        return;
+      }
+      ui.odds.ticket++;   // a pull still in flight no longer applies
+      ui.odds.busy = false;
+      ui.odds.loaded = { source: 'paste', title: '', books: [], rows: rows, at: new Date() };
+      const priced = rows.filter((r) => r.odds).length;
+      note('odds', 'Read ' + plural(rows.length, 'golfer') + (priced < rows.length ? ', ' + priced + ' with a price' : '') + '.');
+    },
+    updateOdds() {
+      const rows = loadedRows();
+      if (!rows) return false;
+      const c = compareWithField(rows);
+      applyOdds(rows, false);
+      state.oddsAsOf = loadedLabel();
+      ui.odds.loaded = null;
+      ui.draft.oddsText = '';
+      note('odds', 'Odds updated for ' + plural(c.known, 'golfer') + (c.fresh ? ', and ' + plural(c.fresh, 'new golfer') + ' added to the field' : '') + '. No shares changed.');
+      return true;
+    },
+    replaceField() {
+      const rows = loadedRows();
+      if (!rows) return false;
+      const c = compareWithField(rows);
+      keepPrevious();
+      applyOdds(rows, true);
+      state.oddsAsOf = loadedLabel();
+      ui.odds.loaded = null;
+      ui.draft.oddsText = '';
+      note('odds', 'The field is now these ' + plural(rows.length, 'golfer') + '.' +
+        (c.missing ? ' ' + plural(c.missing, 'golfer') + ' dropped' + (c.missingShares ? ', with ' + plural(c.missingShares, 'share') : '') + '.' : '') +
+        ' The pool as it was can be brought back at the bottom of this page.');
+      return true;
+    },
+    startNext() {
+      const name = cleanText(ui.draft.nextEvent, 80);
+      if (!name) { note('next', 'Type a name for the next event first.', true); return false; }
+      const rows = loadedRows();
+      const cleared = Pool.total(state);
+      keepPrevious();
+      state.event = name;
+      state.shares = Object.create(null);
+      state.winner = null;
+      if (rows) {
+        applyOdds(rows, true);
+        state.oddsAsOf = loadedLabel();
+        ui.odds.loaded = null;
+        ui.draft.oddsText = '';
+      }
+      ui.draft.nextEvent = '';
+      note('next', name + ' is set up: ' + plural(cleared, 'share') + ' cleared, ' + plural(state.bettors.length, 'bettor') + ' kept, ' +
+        (rows ? 'and a new field of ' + plural(state.golfers.length, 'golfer') : 'and the field left as it was') +
+        '. The old pool can be brought back at the bottom of this page.');
+      return true;
+    },
+    restorePrevious() {
+      if (!previous) return false;
+      const back = previous;
+      keepPrevious();   // so bringing it back can itself be undone
+      state = back;
+      ui.bettor = null;
+      note('data', 'Brought back ' + (state.event || 'the earlier pool') + ', with ' + plural(Pool.total(state), 'share') + '.');
+      return true;
+    },
+
     exportPool() {
       const text = JSON.stringify(state);
       ui.exportText = text;
@@ -319,6 +637,7 @@
         note('data', e instanceof SyntaxError ? 'That text is not a saved pool. Copy it again from “Copy pool as text”.' : e.message, true);
         return false;
       }
+      keepPrevious();
       state = next;
       ui.draft.importText = '';
       ui.exportText = '';
@@ -327,12 +646,14 @@
       return true;
     },
     clearShares() {
+      keepPrevious();
       state.shares = Object.create(null);
       state.winner = null;
       note('data', 'Every share is cleared. Bettors and the field are unchanged.');
       return true;
     },
     resetPool() {
+      keepPrevious();
       state = seedPool();
       ui.bettor = null;
       ui.exportText = '';
@@ -367,7 +688,10 @@
   // Makes the live tree match a freshly built one while keeping the live
   // elements, so focus, caret and scroll survive a re-render. Children with an
   // id are matched by id; the rest by position and tag.
+  let committing = '';   // id of the field whose change is being handled right now
+
   function morph(live, next) {
+    const shownBefore = live.getAttribute('value');   // what the last render put in this field
     Array.from(live.attributes).forEach((a) => { if (!next.hasAttribute(a.name)) live.removeAttribute(a.name); });
     Array.from(next.attributes).forEach((a) => { if (live.getAttribute(a.name) !== a.value) live.setAttribute(a.name, a.value); });
     const tag = live.tagName;
@@ -375,7 +699,12 @@
     if (tag === 'INPUT' && (live.type === 'checkbox' || live.type === 'radio')) {
       if (live.checked !== next.checked) live.checked = next.checked;
     } else if (tag === 'INPUT' || tag === 'TEXTAREA') {
-      if (live.value !== nextValue) live.value = nextValue;
+      // In a field that commits on change, text someone is still typing is theirs
+      // until they commit it: only that field's own change, or a new value
+      // underneath it, may replace it. (Draft fields track every keystroke.)
+      const typing = live === document.activeElement && live.id !== committing &&
+        live.hasAttribute('data-change') && shownBefore === nextValue;
+      if (!typing && live.value !== nextValue) live.value = nextValue;
     }
     morphChildren(live, next);
     if (tag === 'SELECT' && live.value !== nextValue) live.value = nextValue;
@@ -462,6 +791,7 @@
     });
 
     const query = ui.query.trim().toLowerCase();
+    const ranked = state.golfers.some((g) => g.rank);   // a pulled field has no world ranks
     const order = new Map(state.golfers.map((g, i) => [g.id, i]));
     const rows = state.golfers.filter((g) =>
       (!query || g.name.toLowerCase().includes(query)) &&
@@ -497,15 +827,16 @@
           h('input', { type: 'checkbox', id: 'backed-only', checked: ui.backedOnly, 'data-change': 'setBackedOnly' }),
           'Only golfers with shares'),
         h('span', { class: 'count', id: 'picks-count' }, rows.length + ' of ' + plural(state.golfers.length, 'golfer'))),
-      h('div', { class: 'golfer-head', id: 'golfer-head', 'aria-hidden': 'true' },
+      h('div', { class: 'golfer-head' + (ranked ? '' : ' no-rank'), id: 'golfer-head', 'aria-hidden': 'true' },
         h('span', { class: 'num' }, 'Rank'), h('span', null, 'Golfer'), h('span', { class: 'num' }, 'Odds'),
         h('span', null, 'Shares'), h('span', { class: 'num' }, 'All shares'), h('span', { class: 'num' }, 'Cut'),
         h('span', { class: 'num' }, 'Pays')),
       rows.length
-        ? h('ul', { class: 'golfers', id: 'golfers' }, rows.map((g) => pickRow(g, me)))
+        ? h('ul', { class: 'golfers' + (ranked ? '' : ' no-rank'), id: 'golfers' }, rows.map((g) => pickRow(g, me)))
         : h('p', { class: 'empty', id: 'golfers-empty' }, query
           ? 'No golfer in the field matches “' + ui.query.trim() + '”.'
-          : 'Nobody holds a share yet. Untick “Only golfers with shares” to see the field.'));
+          : 'Nobody holds a share yet. Untick “Only golfers with shares” to see the field.'),
+      state.oddsAsOf ? h('p', { class: 'small muted', id: 'odds-note' }, 'Odds: ' + state.oddsAsOf + '.') : null);
   }
 
   function pickRow(g, me) {
@@ -663,11 +994,46 @@
         : h('p', { class: 'empty', id: 'outcomes-empty' }, 'Nobody holds a share yet, so no outcome pays. Buy some under Picks.'));
   }
 
+  // A priced list that has been pulled or pasted, with what applying it would do.
+  function oddsPreview(rows) {
+    const loaded = ui.odds.loaded;
+    const c = compareWithField(rows);
+    const shortest = rows.filter((r) => r.odds).sort((a, b) => a.profit - b.profit).slice(0, 5)
+      .map((r) => r.name + ' ' + r.odds).join(', ');
+    const live = loaded.source === 'live';
+    return h('div', { class: 'panel', id: 'odds-preview' },
+      h('p', { id: 'odds-count' },
+        h('strong', null, plural(rows.length, 'golfer') + (live ? ' priced for the ' + loaded.title : ' read from your list')),
+        live ? ', pulled at ' + loaded.at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + '.' : '.'),
+      live && loaded.books.length > 1 ? h('div', { class: 'field' },
+        h('label', { class: 'label', for: 'odds-book' }, 'Prices from'),
+        h('select', { class: 'input', id: 'odds-book', 'data-change': 'setOddsBook' },
+          h('option', { value: 'median', selected: ui.odds.book === 'median' }, 'Median of ' + loaded.books.length + ' sportsbooks'),
+          loaded.books.map((b) => h('option', { value: b.key, selected: ui.odds.book === b.key }, b.title + ' (' + plural(b.prices.length, 'golfer') + ')')))) : null,
+      shortest ? h('p', { class: 'small', id: 'odds-shortest' }, 'Shortest prices: ' + shortest + '.') : null,
+      h('p', { class: 'small', id: 'odds-compare' },
+        c.known + ' already in the field' + (c.fresh ? ', ' + c.fresh + ' new' : '') + '. ' +
+        (c.missing
+          ? plural(c.missing, 'golfer') + ' in the field ' + (c.missing === 1 ? 'is' : 'are') + ' not on this list' +
+            (c.missingShares ? ' and ' + (c.missing === 1 ? 'holds ' : 'hold ') + plural(c.missingShares, 'share') : '') + '.'
+          : 'Everyone in the field is on this list.')),
+      h('div', { class: 'btn-row' },
+        h('button', { type: 'button', class: 'btn btn-primary', id: 'odds-update', 'data-action': 'updateOdds' }, 'Update odds, keep the field'),
+        confirmable('replace-field', 'Replace the field with this list',
+          c.missing ? 'Replace and drop ' + plural(c.missing, 'golfer') + (c.missingShares ? ' with ' + plural(c.missingShares, 'share') : '') : 'Replace the field',
+          'replaceField'),
+        h('button', { type: 'button', class: 'btn', id: 'odds-discard', 'data-action': 'discardOdds' }, 'Discard this list')));
+  }
+
   function viewSetup() {
+    const rows = loadedRows();
     return h('section', { class: 'view', id: 'view-setup' },
       h('div', { class: 'section', id: 'setup-pool' },
         h('h2', null, 'The pool'),
         h('div', { class: 'setup-grid' },
+          h('div', { class: 'field' },
+            h('label', { class: 'label', for: 'pool-name' }, 'Name of the pool'),
+            h('input', { class: 'input', id: 'pool-name', type: 'text', maxlength: '80', value: state.title, 'data-change': 'setTitle' })),
           h('div', { class: 'field' },
             h('label', { class: 'label', for: 'event-name' }, 'Event'),
             h('input', { class: 'input', id: 'event-name', type: 'text', maxlength: '80', value: state.event, 'data-change': 'setEvent' })),
@@ -692,8 +1058,43 @@
           h('button', { type: 'submit', class: 'btn btn-primary', id: 'add-bettor-go' }, 'Add bettor')),
         notice('bettors')),
 
+      h('div', { class: 'section', id: 'setup-odds' },
+        h('h2', null, 'Odds and the field'),
+        h('p', { class: 'small muted' }, 'Load a priced list of golfers, then use it to refresh the odds or to swap in a whole new field. Shares stay with every golfer who remains.'),
+        h('div', { class: 'add-form', id: 'odds-live' },
+          h('div', { class: 'field' },
+            h('label', { class: 'label', for: 'odds-sport' }, 'Tournament'),
+            h('select', { class: 'input', id: 'odds-sport', 'data-change': 'setSport' }, Object.keys(TOURNAMENTS).map((key) =>
+              h('option', { value: key, selected: key === ui.sport }, TOURNAMENTS[key])))),
+          h('div', { class: 'field' },
+            h('label', { class: 'label', for: 'odds-key' }, 'Odds API key'),
+            h('input', { class: 'input', id: 'odds-key', type: 'password', autocomplete: 'off', spellcheck: 'false', value: oddsKey, 'data-change': 'setOddsKey' })),
+          h('button', { type: 'button', class: 'btn btn-primary', id: 'odds-pull', disabled: ui.odds.busy, 'data-action': 'pullOdds' }, ui.odds.busy ? 'Pulling…' : 'Pull live odds')),
+        h('p', { class: 'small muted' }, 'Live prices come from The Odds API, which covers the four majors. A free key allows 500 pulls a month. The key is kept in this browser and sent only to that service. ',
+          h('a', { href: 'https://the-odds-api.com/', target: '_blank', rel: 'noopener', id: 'odds-get-key' }, 'Get a key')),
+        h('div', { class: 'field' },
+          h('label', { class: 'label', for: 'odds-text' }, 'Or paste a list: one golfer per line, price last'),
+          h('textarea', { class: 'input', id: 'odds-text', rows: '4', autocomplete: 'off', spellcheck: 'false', placeholder: 'Scottie Scheffler 9/2\nRory McIlroy +650', value: ui.draft.oddsText, 'data-input': 'draft', 'data-k': 'oddsText' })),
+        h('div', { class: 'btn-row' },
+          h('button', { type: 'button', class: 'btn', id: 'odds-read', 'data-action': 'readOddsText' }, 'Read this list')),
+        notice('odds'),
+        rows ? oddsPreview(rows) : null),
+
+      h('div', { class: 'section', id: 'setup-next' },
+        h('h2', null, 'Next tournament'),
+        h('p', { class: 'small muted', id: 'next-what' },
+          'Starting a new event keeps the bettors and the share price, and clears every share and the winner. ' +
+          (rows ? 'The ' + plural(rows.length, 'golfer') + ' loaded above become the new field.'
+            : 'To swap in a new field at the same time, load a priced list above first.')),
+        h('div', { class: 'add-form', id: 'next-form' },
+          h('div', { class: 'field' },
+            h('label', { class: 'label', for: 'next-event' }, 'Name of the next event'),
+            h('input', { class: 'input', id: 'next-event', type: 'text', maxlength: '80', autocomplete: 'off', placeholder: '2027 Masters', value: ui.draft.nextEvent, 'data-input': 'draft', 'data-k': 'nextEvent' })),
+          confirmable('next', 'Start the next tournament', 'Start it and clear ' + plural(Pool.total(state), 'share'), 'startNext')),
+        notice('next')),
+
       h('div', { class: 'section', id: 'setup-field' },
-        h('h2', null, 'The field'),
+        h('h2', null, 'Edit the field by hand'),
         h('form', { class: 'add-form', id: 'add-golfer', 'data-submit': 'addGolfer' },
           h('div', { class: 'field' },
             h('label', { class: 'label', for: 'new-golfer' }, 'New golfer'),
@@ -730,7 +1131,11 @@
         notice('data'),
         h('div', { class: 'btn-row' },
           confirmable('clear', 'Clear every share', 'Clear all ' + plural(Pool.total(state), 'share'), 'clearShares'),
-          confirmable('reset', 'Reset to the 2021 sheet', 'Reset and lose these changes', 'resetPool'))));
+          confirmable('reset', 'Reset to the 2021 sheet', 'Reset now', 'resetPool')),
+        previous ? h('p', { class: 'small', id: 'previous' },
+          'Kept from before the last big change: ' + (previous.event || 'the earlier pool') + ', ' +
+          plural(Pool.total(previous), 'share') + ' on a field of ' + previous.golfers.length + '. ',
+          h('button', { type: 'button', class: 'btn-link', id: 'previous-back', 'data-action': 'restorePrevious' }, 'Bring it back')) : null));
   }
 
   /* ---------- render and events ---------- */
@@ -764,7 +1169,9 @@
     if (el && root.contains(el) && !el.disabled) run(el.dataset.action, el.dataset, el);
   });
   root.addEventListener('change', function (e) {
-    if (e.target.dataset.change) run(e.target.dataset.change, e.target.dataset, e.target);
+    if (!e.target.dataset.change) return;
+    committing = e.target.id;
+    try { run(e.target.dataset.change, e.target.dataset, e.target); } finally { committing = ''; }
   });
   root.addEventListener('input', function (e) {
     const name = e.target.dataset.input;
@@ -778,6 +1185,8 @@
   });
   window.addEventListener('hashchange', function () { ui.confirm = null; ui.notice = null; render(); });
 
-  window.CarcosaPool = Pool;   // handy for checking sums in the console
+  // Handy for checking sums and price reading in the console.
+  window.CarcosaPool = Pool;
+  window.CarcosaOdds = { profit: oddsProfit, fraction: toFraction, parse: parseOddsText, read: readOddsApi, list: priceList };
   render();
 })();

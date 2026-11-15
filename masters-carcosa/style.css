@@ -139,6 +139,7 @@ h2 {
   color: var(--fairway); text-decoration: underline; text-underline-offset: 2px;
 }
 .btn[disabled] { opacity: .45; cursor: default; }
+a { color: var(--fairway); font-weight: 600; text-underline-offset: 2px; }
 .btn-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 
 .field { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
@@ -236,6 +237,11 @@ textarea.input { min-height: 6rem; resize: vertical; font-size: .8125rem; line-h
   .g-detail > * { text-align: right; font-size: 1rem; color: var(--ink); }
   .g-detail .k { display: none; }
   .golfer.is-idle .g-detail > * { color: var(--ink-2); }
+  /* a field pulled from the odds has no world ranks, so that column goes */
+  .golfers.no-rank .golfer, .golfer-head.no-rank {
+    grid-template-columns: minmax(0, 1fr) 5rem 8.5rem 5.5rem 4.5rem 6.5rem;
+  }
+  .no-rank .g-rank, .golfer-head.no-rank > :first-child { display: none; }
 }
 
 /* ---------- board and other tables ---------- */
@@ -297,7 +303,8 @@ tfoot th, tfoot td { font-weight: 600; background: var(--paper); }
 .section { display: flex; flex-direction: column; gap: .75rem; padding-top: 1.25rem; border-top: 1px solid var(--rule); }
 .section:first-child { padding-top: 0; border-top: 0; }
 .section > p { max-width: 65ch; }
-.section > .field, .section > textarea { max-width: 44rem; }
+.section > .field, .section > textarea, .section > .panel { max-width: 44rem; }
+.section a { white-space: nowrap; }
 
 @media (prefers-reduced-motion: no-preference) {
   .btn, .chip, .step, .tab { transition: border-color .12s, background-color .12s, color .12s; }
