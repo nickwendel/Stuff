@@ -65,3 +65,29 @@ The live pull is a call from the browser to another site, so it works when the
 page is served normally (GitHub Pages, a local server, or the file opened
 directly) but not inside a sandbox that blocks outside requests. Pasting works
 everywhere.
+
+## man-cave-palette
+
+A board for collecting ideas for a future office and man cave: photos, links
+and notes as cards, plus a palette of pinned colors.
+
+`man-cave-palette/page.html` is the source of a Claude artifact, not a
+standalone site. It is written for the artifact page wrapper (no `<html>` or
+`<body>` of its own) and keeps its data in the artifact's own storage, so it
+only saves when opened in Claude by someone signed in. There it is the same
+board on every device.
+
+- **Cards**: one or more photos, a name, zone, stage (Idea, Shortlist, Locked
+  in, Bought), price, size, link and notes. Photos are shrunk to 1600 px and
+  stored as JPEG.
+- **Adding**: the Add idea button, pasting a picture or a web address onto the
+  page, or dropping image files on it.
+- **Palette**: every photo gets up to five colors pulled from it, sized by how
+  much of the picture they cover. Tapping one in the card's detail view pins
+  it; colors can also be added by hand with a name and a brand or code.
+- **Totals**: the title block counts ideas, the shortlist and what is locked
+  in, and adds up the prices of locked-in and bought cards.
+
+Data lives in two collections, `items` and `swatches`; photo files are artifact
+assets referenced by id from each item. Rows flagged `example: true` are the
+starter examples and are left out of the totals.
