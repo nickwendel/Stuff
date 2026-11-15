@@ -1,0 +1,305 @@
+/* Layout: a clubhouse scoreboard. One green band carries the name and the pot;
+   under it a tabbed tool (Picks, Board, Payouts, Setup) set on plain paper. */
+:root {
+  --paper: #f2f4ee;        /* page ground, an off-white leaning green */
+  --card: #ffffff;         /* rows, tables, inputs */
+  --ink: #15251c;          /* primary text */
+  --ink-2: #536358;        /* secondary text */
+  --rule: #d3dbd0;         /* hairlines */
+  --fairway: #1d5a3c;      /* actions, links, meter fill */
+  --fairway-soft: #dcebe1; /* meter track, rows the bettor holds */
+  --on-fairway: #ffffff;
+  --band: #164a31;         /* header band */
+  --band-ink: #f4f7f2;
+  --band-ink-2: #b9d1c1;
+  --flag: #f3c12c;         /* pin-flag yellow: the pot, the winner */
+  --on-flag: #2a2100;
+  --loss: #a8261c;         /* money lost, destructive actions */
+  --on-loss: #ffffff;
+
+  --font-display: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Barlow", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --radius: 6px;
+  --gutter-left: max(16px, env(safe-area-inset-left, 0px));
+  --gutter-right: max(16px, env(safe-area-inset-right, 0px));
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0e1511; --card: #16201a; --ink: #e7eee8; --ink-2: #9fb0a4; --rule: #2b3a31;
+    --fairway: #6cc493; --fairway-soft: #1f3a2b; --on-fairway: #07140c;
+    --band: #123b28; --band-ink: #f1f6f1; --band-ink-2: #a9c6b4;
+    --flag: #f3c12c; --on-flag: #2a2100; --loss: #ff8f85; --on-loss: #2b0906;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0e1511; --card: #16201a; --ink: #e7eee8; --ink-2: #9fb0a4; --rule: #2b3a31;
+  --fairway: #6cc493; --fairway-soft: #1f3a2b; --on-fairway: #07140c;
+  --band: #123b28; --band-ink: #f1f6f1; --band-ink-2: #a9c6b4;
+  --flag: #f3c12c; --on-flag: #2a2100; --loss: #ff8f85; --on-loss: #2b0906;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+/* Paints the strip above the sticky bettor bar on phones with a top inset. */
+body::before {
+  content: ""; position: fixed; inset: 0 0 auto; z-index: 10;
+  height: env(safe-area-inset-top, 0px); background: var(--paper);
+}
+.wrap {
+  max-width: 68rem; margin-inline: auto;
+  padding-left: var(--gutter-left); padding-right: var(--gutter-right);
+}
+h1, h2, p, dl, dd, ul { margin: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--fairway); outline-offset: 2px; }
+.band :focus-visible { outline-color: var(--flag); }
+
+/* ---------- header band ---------- */
+.band { background: var(--band); color: var(--band-ink); }
+.band-in {
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+  gap: 1rem 2.5rem; padding-block: clamp(1rem, 4vw, 1.5rem) 1.25rem;
+}
+.band-name { min-width: 0; display: flex; flex-direction: column; gap: .25rem; }
+.eyebrow {
+  display: flex; align-items: center; gap: .5rem;
+  font-size: .8125rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase;
+  color: var(--band-ink-2);
+}
+/* A pin flag: the pole is the element, the pennant its pseudo-element. */
+.eyebrow::before {
+  content: ""; flex: none; width: .875rem; height: 1rem;
+  background:
+    linear-gradient(var(--band-ink), var(--band-ink)) left / 2px 100% no-repeat,
+    linear-gradient(var(--flag), var(--flag)) 2px 0 / calc(100% - 2px) 55% no-repeat;
+  clip-path: polygon(0 0, 100% 27%, 2px 55%, 2px 100%, 0 100%);
+}
+h1 {
+  font-family: var(--font-display); font-weight: 700; text-transform: uppercase;
+  font-size: clamp(1.875rem, 6vw, 2.875rem); line-height: 1; letter-spacing: .01em;
+  text-wrap: balance;
+}
+.tagline { font-style: italic; font-size: .875rem; color: var(--band-ink-2); }
+.figures { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem clamp(1.125rem, 4vw, 2rem); }
+.figure { display: flex; flex-direction: column; gap: .125rem; }
+.figure dt { font-size: .75rem; font-weight: 500; letter-spacing: .04em; color: var(--band-ink-2); }
+.figure dd { font-family: var(--font-display); font-weight: 600; font-size: 1.625rem; line-height: 1; }
+.figure-pot dd { font-size: clamp(2.5rem, 9vw, 3.25rem); font-weight: 700; color: var(--flag); }
+
+/* ---------- tabs ---------- */
+.tabs { border-bottom: 1px solid var(--rule); }
+.tabs-in { display: flex; gap: 1.5rem; }
+.tab {
+  font-family: var(--font-display); font-weight: 600; font-size: 1.125rem;
+  letter-spacing: .06em; text-transform: uppercase; text-decoration: none;
+  color: var(--ink-2); padding: .75rem 0 .5rem; border-bottom: 3px solid transparent;
+}
+.tab:hover { color: var(--ink); }
+.tab[aria-current="page"] { color: var(--ink); border-bottom-color: var(--fairway); }
+
+/* ---------- shared pieces ---------- */
+.main { padding-block: 1.25rem 3rem; }
+.view { display: flex; flex-direction: column; gap: 1rem; }
+h2 {
+  font-family: var(--font-display); font-weight: 600; font-size: 1.375rem;
+  letter-spacing: .03em; text-transform: uppercase; line-height: 1.15; text-wrap: balance;
+}
+.label { font-size: .8125rem; font-weight: 600; color: var(--ink-2); }
+.muted { color: var(--ink-2); }
+.small { font-size: .875rem; }
+.num { text-align: right; white-space: nowrap; }
+.empty {
+  padding: 1.25rem; border: 1px dashed var(--rule); border-radius: var(--radius);
+  color: var(--ink-2); max-width: 65ch;
+}
+.notice { font-size: .875rem; font-weight: 500; max-width: 65ch; }
+.notice-bad { color: var(--loss); }
+
+.btn {
+  min-height: 2.5rem; padding: .375rem .875rem; border-radius: var(--radius);
+  border: 1px solid var(--rule); background: var(--card); color: var(--ink);
+  font-weight: 500; cursor: pointer;
+}
+.btn:hover { border-color: var(--ink-2); }
+.btn-primary { background: var(--fairway); border-color: var(--fairway); color: var(--on-fairway); font-weight: 600; }
+.btn-primary:hover { border-color: var(--fairway); filter: brightness(1.08); }
+.btn-danger { color: var(--loss); }
+.btn-danger-solid { background: var(--loss); border-color: var(--loss); color: var(--on-loss); font-weight: 600; }
+.btn-link {
+  padding: 0; border: 0; background: none; cursor: pointer; font-weight: 600;
+  color: var(--fairway); text-decoration: underline; text-underline-offset: 2px;
+}
+.btn[disabled] { opacity: .45; cursor: default; }
+.btn-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+
+.field { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
+.input {
+  min-height: 2.5rem; width: 100%; padding: .375rem .625rem;
+  border: 1px solid var(--rule); border-radius: var(--radius); background: var(--card);
+}
+.input:hover { border-color: var(--ink-2); }
+textarea.input { min-height: 6rem; resize: vertical; font-size: .8125rem; line-height: 1.4; }
+.check { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.5rem; cursor: pointer; }
+.check input { width: 1.125rem; height: 1.125rem; accent-color: var(--fairway); }
+
+.toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem 1rem; }
+.toolbar .field { flex: 1 1 9rem; max-width: 20rem; }
+.toolbar .count { margin-left: auto; align-self: center; font-size: .875rem; color: var(--ink-2); }
+
+/* ---------- picks ---------- */
+.who { display: flex; flex-direction: column; gap: .5rem; }
+.chips { display: flex; flex-wrap: wrap; gap: .5rem; }
+.chip {
+  display: inline-flex; align-items: baseline; gap: .5rem; min-height: 2.5rem;
+  padding: .375rem .875rem; border-radius: 999px; border: 1px solid var(--rule);
+  background: var(--card); font-weight: 500; cursor: pointer;
+}
+.chip:hover { border-color: var(--ink-2); }
+.chip-n { font-size: .8125rem; color: var(--ink-2); }
+.chip[aria-pressed="true"] { background: var(--fairway); border-color: var(--fairway); color: var(--on-fairway); font-weight: 600; }
+.chip[aria-pressed="true"] .chip-n { color: inherit; opacity: .85; }
+
+.bettor-bar {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  padding-block: .625rem; background: var(--paper); border-bottom: 1px solid var(--rule);
+}
+
+.golfer-head { display: none; }
+.golfers {
+  list-style: none; padding: 0; overflow: hidden;
+  border: 1px solid var(--rule); border-radius: var(--radius); background: var(--card);
+}
+.golfer {
+  display: grid; align-items: center; column-gap: .75rem; row-gap: .125rem;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "name odds stepper" "detail detail detail";
+  padding: .5rem .75rem; border-top: 1px solid var(--rule);
+}
+.golfer:first-child { border-top: 0; }
+.golfer.is-mine { background: var(--fairway-soft); }
+.g-rank { display: none; color: var(--ink-2); font-size: .875rem; }
+.g-name { grid-area: name; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.golfer.is-mine .g-name { font-weight: 600; }
+.g-odds { grid-area: odds; color: var(--ink-2); white-space: nowrap; }
+.g-detail {
+  grid-area: detail; display: flex; flex-wrap: wrap; gap: 0 .875rem;
+  font-size: .8125rem; color: var(--ink-2);
+}
+.golfer.is-idle .g-detail { display: none; }
+.g-detail .k { margin-right: .25rem; }
+.tag {
+  display: inline-block; margin-left: .5rem; padding: 0 .375rem; border-radius: 3px;
+  border: 1px solid currentColor; font-size: .6875rem; font-weight: 600; letter-spacing: .06em;
+  color: var(--ink-2); vertical-align: 1px;
+}
+.tag-win { border-color: var(--flag); background: var(--flag); color: var(--on-flag); }
+.golfer.is-wd .g-text { color: var(--ink-2); text-decoration: line-through; }
+
+.stepper { grid-area: stepper; display: inline-flex; align-items: center; gap: .25rem; }
+.step {
+  width: 2.5rem; height: 2.5rem; border-radius: var(--radius); border: 1px solid var(--rule);
+  background: var(--card); font-size: 1.25rem; line-height: 1; cursor: pointer;
+}
+.step:hover { border-color: var(--ink-2); }
+.step[disabled] { opacity: .35; cursor: default; }
+.step-n {
+  width: 3.25rem; height: 2.5rem; padding: 0 .25rem; text-align: center; font-weight: 600;
+  border: 1px solid var(--rule); border-radius: var(--radius); background: var(--card);
+}
+.step-n[disabled] { opacity: .45; }
+
+@media (min-width: 47.5em) {
+  .golfer, .golfer-head {
+    grid-template-columns: 3rem minmax(0, 1fr) 5rem 8.5rem 5.5rem 4.5rem 6.5rem;
+    grid-template-areas: none; column-gap: 1rem;
+  }
+  .golfer { padding-block: .3125rem; }
+  .golfer .step, .golfer .step-n { height: 2.25rem; }
+  .golfer > *, .g-detail > * { grid-area: auto; }
+  .golfer-head {
+    display: grid; padding: 0 .75rem; margin-bottom: -.5rem;
+    font-size: .75rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+    color: var(--ink-2);
+  }
+  .g-rank { display: block; text-align: right; }
+  .g-odds { text-align: right; }
+  .g-detail, .golfer.is-idle .g-detail { display: contents; }
+  .g-detail > * { text-align: right; font-size: 1rem; color: var(--ink); }
+  .g-detail .k { display: none; }
+  .golfer.is-idle .g-detail > * { color: var(--ink-2); }
+}
+
+/* ---------- board and other tables ---------- */
+.table-scroll {
+  overflow-x: auto; border: 1px solid var(--rule); border-radius: var(--radius);
+  background: var(--card);
+}
+table { border-collapse: collapse; width: 100%; }
+th, td { padding: .5rem .625rem; text-align: left; vertical-align: top; border-top: 1px solid var(--rule); }
+thead th {
+  border-top: 0; font-size: .75rem; font-weight: 600; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--ink-2); white-space: nowrap; vertical-align: bottom;
+}
+thead th .btn-link { font: inherit; letter-spacing: inherit; text-transform: inherit; }
+tbody th { font-weight: 500; }
+td.num, th.num { text-align: right; }
+tfoot th, tfoot td { font-weight: 600; background: var(--paper); }
+.board th:first-child {
+  position: sticky; left: 0; z-index: 1; min-width: 9rem; background: var(--card);
+  box-shadow: 1px 0 0 var(--rule);
+}
+.board tfoot th:first-child { background: var(--paper); }
+.board td { min-width: 4.75rem; }
+.cell-sh { display: block; font-weight: 600; }
+.cell-pay { display: block; font-size: .8125rem; color: var(--ink-2); }
+.cell-zero { color: var(--ink-2); }
+.net-up { font-weight: 600; }
+.net-down { font-weight: 600; color: var(--loss); }
+
+/* ---------- payouts ---------- */
+.panel {
+  display: flex; flex-direction: column; gap: .875rem; padding: 1rem;
+  border: 1px solid var(--rule); border-radius: var(--radius); background: var(--card);
+}
+.panel > p { max-width: 65ch; }
+.meters { list-style: none; padding: 0; display: flex; flex-direction: column; gap: .625rem; }
+.meter {
+  display: grid; align-items: center; gap: .25rem .875rem;
+  grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name fig" "bar bar";
+}
+.m-name { grid-area: name; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.m-fig { grid-area: fig; white-space: nowrap; }
+.m-bar { grid-area: bar; height: 8px; border-radius: 4px; background: var(--fairway-soft); overflow: hidden; }
+.m-fill { display: block; height: 100%; border-radius: 4px; background: var(--fairway); }
+@media (min-width: 47.5em) {
+  .meter { grid-template-columns: 9rem minmax(0, 1fr) auto; grid-template-areas: "name bar fig"; }
+}
+
+/* ---------- setup ---------- */
+.setup-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); max-width: 40rem; }
+.rows { list-style: none; padding: 0; display: flex; flex-direction: column; gap: .5rem; max-width: 44rem; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.row .input { flex: 1 1 10rem; width: auto; min-width: 0; }
+.row .input-odds { flex: 0 1 6rem; }
+.row .held { flex: 0 0 5.5rem; font-size: .875rem; color: var(--ink-2); }
+.add-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; max-width: 40rem; }
+.add-form .field { flex: 1 1 10rem; }
+.add-form .field-odds { flex: 0 1 6rem; }
+.section { display: flex; flex-direction: column; gap: .75rem; padding-top: 1.25rem; border-top: 1px solid var(--rule); }
+.section:first-child { padding-top: 0; border-top: 0; }
+.section > p { max-width: 65ch; }
+.section > .field, .section > textarea { max-width: 44rem; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .btn, .chip, .step, .tab { transition: border-color .12s, background-color .12s, color .12s; }
+}
