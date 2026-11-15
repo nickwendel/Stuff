@@ -88,6 +88,14 @@ board on every device.
 - **Totals**: the title block counts ideas, the shortlist and what is locked
   in, and adds up the prices of locked-in and bought cards.
 
+The look is a workshop wall: oak planks behind everything, a walnut sign for
+the name and totals, and forged-iron buttons. The wood grain is an inline SVG
+noise texture, so there are no image files. Headings, labels and buttons are
+set in Wrought Lower, a font stored privately with the artifact and loaded from
+it by id (`/_blob/...`); the font file is deliberately not in this repo. It
+covers basic Latin letters, digits and common punctuation only, so text that
+needs other characters (the dollar sign, for one) stays in the body face.
+
 Data lives in two collections, `items` and `swatches`; photo files are artifact
 assets referenced by id from each item. Rows flagged `example: true` are the
 starter examples and are left out of the totals.
