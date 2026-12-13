@@ -65,3 +65,9 @@ The live pull is a call from the browser to another site, so it works when the
 page is served normally (GitHub Pages, a local server, or the file opened
 directly) but not inside a sandbox that blocks outside requests. Pasting works
 everywhere.
+
+## delfontaine-notes
+
+A web app that turns photos of handwritten notes into typed notes, sorted by
+topic, with dates and meetings pulled out for the calendar. It's a Next.js app;
+see `delfontaine-notes/README.md` to run it or put it online.
