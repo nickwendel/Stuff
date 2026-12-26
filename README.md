@@ -71,3 +71,43 @@ everywhere.
 A web app that turns photos of handwritten notes into typed notes, sorted by
 topic, with dates and meetings pulled out for the calendar. It's a Next.js app;
 see `delfontaine-notes/README.md` to run it or put it online.
+
+## man-cave-palette
+
+A board for collecting ideas for a future office and man cave: photos, links
+and notes as cards, plus a palette of pinned colors.
+
+`man-cave-palette/page.html` is the source of a Claude artifact, not a
+standalone site. It is written for the artifact page wrapper (no `<html>` or
+`<body>` of its own) and keeps its data in the artifact's own storage, so it
+only saves when opened in Claude by someone signed in. There it is the same
+board on every device.
+
+- **Cards**: one or more photos, a name, zone, stage (Idea, Shortlist, Locked
+  in, Bought), price, size, link and notes. Photos are shrunk to 1600 px and
+  stored as JPEG.
+- **Adding**: the Add idea button, pasting a picture or a web address onto the
+  page, or dropping image files on it.
+- **Fill in for me**: pasting a link opens a new card with the link in place
+  and asks Claude, from inside the page, to fill in the blank fields. The page
+  cannot open other sites, so Claude works from the words in the link's address
+  (enough for a name and a zone) and from the attached pictures; a screenshot of
+  the listing gives it the price and size to read. Only blank fields are filled,
+  and nothing is saved until the card is saved.
+- **Palette**: every photo gets up to five colors pulled from it, sized by how
+  much of the picture they cover. Tapping one in the card's detail view pins
+  it; colors can also be added by hand with a name and a brand or code.
+- **Totals**: the title block counts ideas, the shortlist and what is locked
+  in, and adds up the prices of locked-in and bought cards.
+
+The look is a workshop wall: oak planks behind everything, a walnut sign for
+the name and totals, and forged-iron buttons. The wood grain is an inline SVG
+noise texture, so there are no image files. Headings, labels and buttons are
+set in Wrought Lower, a font stored privately with the artifact and loaded from
+it by id (`/_blob/...`); the font file is deliberately not in this repo. It
+covers basic Latin letters, digits and common punctuation only, so text that
+needs other characters (the dollar sign, for one) stays in the body face.
+
+Data lives in two collections, `items` and `swatches`; photo files are artifact
+assets referenced by id from each item. Rows flagged `example: true` are the
+starter examples and are left out of the totals.
